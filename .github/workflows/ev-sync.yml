@@ -1,0 +1,49 @@
+name: Ev - follow upstream Nuvio Mobile
+
+# Every night: rebase the Ev patches onto the newest upstream NuvioMobile, then build a new
+# release if the phone code or the shared Live TV code (TV repo) changed.
+on:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  rebase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ev
+          fetch-depth: 0
+      - name: Rebase ev onto upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "nuvio-ev-bot"
+          git config user.email "nuvio-ev-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/NuvioMedia/NuvioMobile.git
+          git fetch upstream cmp-rewrite
+          if git merge-base --is-ancestor upstream/cmp-rewrite HEAD; then
+            echo "Already on top of upstream."; exit 0
+          fi
+          if git rebase upstream/cmp-rewrite; then
+            git push --force-with-lease origin HEAD:ev
+          else
+            files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+            git rebase --abort
+            gh issue create --title "Upstream rebase conflict ($(date -u +%F))" \
+              --body "Rebasing onto upstream $(git rev-parse --short upstream/cmp-rewrite) conflicted in: ${files}. The phone keeps the last working build." || true
+            exit 1
+          fi
+
+  build:
+    needs: rebase
+    if: always() && needs.rebase.result == 'success'
+    uses: ./.github/workflows/ev-build.yml
+    with:
+      force: false
+    secrets: inherit
