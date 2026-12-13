@@ -55,6 +55,17 @@ edit("androidApp/build.gradle.kts", lambda t: must(
     r'    implementation("com.squareup.okhttp3:okhttp:4.12.0")\n',
     t, count=1))
 
+# The custom AARs replace these maven modules everywhere (same as composeApp does).
+edit("androidApp/build.gradle.kts", lambda t: t + """
+
+configurations.configureEach {
+    listOf(
+        "media3-exoplayer", "media3-exoplayer-hls", "media3-ui", "media3-common",
+        "media3-datasource", "media3-datasource-okhttp", "media3-extractor"
+    ).forEach { exclude(group = "androidx.media3", module = it) }
+}
+""")
+
 # 3) Identity: own package (installs next to the official app), name, updater, version.
 count = int(subprocess.check_output(["git", "rev-list", "--count", "HEAD"]).decode().strip())
 
