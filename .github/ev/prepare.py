@@ -44,9 +44,12 @@ for f in glob.glob(os.path.join(src, "live", "*.kt")):
 # 2) Dependencies the Live TV screens need.
 edit("androidApp/build.gradle.kts", lambda t: must(
     r'(\n\s*implementation\(project\(":composeApp"\)\)\n)',
-    r'\1    implementation(libs.androidx.media3.exoplayer)\n'
-    r'    implementation(libs.androidx.media3.exoplayer.hls)\n'
-    r'    implementation(libs.androidx.media3.ui)\n'
+    # NuvioMobile ships its own media3 build as AARs; use exactly those (maven media3 would clash).
+    r'\1    implementation(files("../composeApp/libs/lib-common-release.aar", "../composeApp/libs/lib-exoplayer-release.aar",'
+    r' "../composeApp/libs/lib-exoplayer-hls-release.aar", "../composeApp/libs/lib-ui-release.aar",'
+    r' "../composeApp/libs/lib-datasource-release.aar", "../composeApp/libs/lib-extractor-release.aar"))\n'
+    r'    implementation(libs.androidx.media3.decoder)\n'
+    r'    implementation(libs.androidx.media3.container)\n'
     r'    implementation(libs.androidx.activity.compose)\n'
     r'    implementation(libs.compose.foundation)\n'
     r'    implementation("com.squareup.okhttp3:okhttp:4.12.0")\n',
