@@ -1,0 +1,103 @@
+name: Ev - build and release (phone)
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if nothing changed
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      force:
+        type: boolean
+        default: false
+  push:
+    branches: [ev]
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ev-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ev
+          fetch-depth: 0
+
+      - name: Live TV code from the TV repo
+        run: git clone --depth 1 -b ev https://github.com/${{ github.repository_owner }}/nuvio-ev.git "$RUNNER_TEMP/tv"
+
+      - name: Anything new?
+        id: marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || github.event_name == 'push' }}
+        run: |
+          marker="build-marker: phone $(git rev-parse --short HEAD) / tv $(git -C "$RUNNER_TEMP/tv" rev-parse --short HEAD)"
+          echo "marker=$marker" >> "$GITHUB_OUTPUT"
+          last=$(gh release view --json body --jq .body 2>/dev/null || true)
+          if [ "$FORCE" != "true" ] && printf '%s' "$last" | grep -qF "$marker"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Nothing changed."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.marker.outputs.skip != 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.marker.outputs.skip != 'true'
+
+      - name: Properties and signing key
+        if: steps.marker.outputs.skip != 'true'
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          EV_KEYSTORE_BASE64: ${{ secrets.EV_KEYSTORE_BASE64 }}
+          EV_KEYSTORE_PASSWORD: ${{ secrets.EV_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$EV_KEYSTORE_BASE64" || { echo "EV_KEYSTORE_BASE64 secret missing" >&2; exit 1; }
+          printf '%s' "$EV_KEYSTORE_BASE64" | base64 --decode > ev.jks
+          {
+            echo "TMDB_API_KEY=$TMDB_API_KEY"
+            echo "NUVIO_RELEASE_STORE_FILE=ev.jks"
+            echo "NUVIO_RELEASE_KEY_ALIAS=ev"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=$EV_KEYSTORE_PASSWORD"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=$EV_KEYSTORE_PASSWORD"
+          } > local.properties
+
+      - name: Apply Ev patches
+        if: steps.marker.outputs.skip != 'true'
+        id: ver
+        run: python3 .github/ev/prepare.py "${{ github.repository }}" "$RUNNER_TEMP/tv"
+
+      - name: Build
+        if: steps.marker.outputs.skip != 'true'
+        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.versionName="${{ steps.ver.outputs.version }}" -Pnuvio.android.distribution=full --stacktrace
+
+      - name: Release
+        if: steps.marker.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          MARKER: ${{ steps.marker.outputs.marker }}
+        run: |
+          apk=$(ls androidApp/build/outputs/apk/full/release/*arm64-v8a*.apk | head -1)
+          cp "$apk" "nuvio-ev-mobil-arm64-v8a-${VERSION}.apk"
+          gh release create "v${VERSION}" "nuvio-ev-mobil-arm64-v8a-${VERSION}.apk" \
+            --title "Nuvio Ev (telefon) ${VERSION}" --notes "${MARKER}" --target "$(git rev-parse HEAD)"
+          gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read -r t; do
+            gh release delete "$t" --yes --cleanup-tag || true
+          done
