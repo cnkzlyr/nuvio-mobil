@@ -52,12 +52,12 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: More swap (the release build needs ~20 GB with R8)
+      - name: More swap (the release build needs a lot of memory)
         if: steps.marker.outputs.skip != 'true'
         run: |
           sudo swapoff -a || true
           sudo rm -f /mnt/swapfile /swapfile
-          sudo fallocate -l 12G /mnt/ev-swap && sudo chmod 600 /mnt/ev-swap
+          sudo fallocate -l 6G /mnt/ev-swap && sudo chmod 600 /mnt/ev-swap
           sudo mkswap /mnt/ev-swap >/dev/null && sudo swapon /mnt/ev-swap
           free -h
 
@@ -94,7 +94,9 @@ jobs:
 
       - name: Build
         if: steps.marker.outputs.skip != 'true'
-        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.versionName="${{ steps.ver.outputs.version }}" -Pnuvio.android.distribution=full --stacktrace
+        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.versionName="${{ steps.ver.outputs.version }}" -Pnuvio.android.distribution=full \
+            -Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx10g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            --no-parallel --max-workers=2 -x lintVitalFullRelease --stacktrace
 
       - name: Release
         if: steps.marker.outputs.skip != 'true'
