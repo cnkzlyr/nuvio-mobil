@@ -68,6 +68,8 @@ configurations.configureEach {
 
 # 3) Identity: own package (installs next to the official app), name, updater, version.
 count = int(subprocess.check_output(["git", "rev-list", "--count", "HEAD"]).decode().strip())
+# The shared Live TV code lives in the TV repo; its changes must also raise the version.
+count += int(subprocess.check_output(["git", "-C", sys.argv[2], "rev-list", "--count", "HEAD"]).decode().strip())
 
 
 def gradle(t):
