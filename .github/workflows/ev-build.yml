@@ -35,7 +35,7 @@ jobs:
           fetch-depth: 0
 
       - name: Live TV code from the TV repo
-        run: git clone --depth 1 -b ev https://github.com/${{ github.repository_owner }}/nuvio-ev.git "$RUNNER_TEMP/tv"
+        run: git clone --filter=blob:none -b ev https://github.com/${{ github.repository_owner }}/nuvio-ev.git "$RUNNER_TEMP/tv"
 
       - name: Anything new?
         id: marker
